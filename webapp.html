@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Piano Echo</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            padding: clamp(20px, 6vw, 72px);
+            color: #f6eddf;
+            background: radial-gradient(ellipse at top, #382d45, #171420 75%);
+            font: 1rem/1.5 system-ui, sans-serif;
+        }
+        main { max-width: 720px; margin: auto; }
+        a { color: #ffce9e; }
+        h1 {
+            margin: 20px 0 0;
+            font: 400 clamp(3rem, 10vw, 6rem)/1 Georgia, serif;
+            letter-spacing: -.05em;
+        }
+        .board {
+            margin-top: 28px;
+            padding: clamp(12px, 4vw, 28px);
+            border: 1px solid #645370;
+            border-radius: 20px;
+            background: #211b2d;
+            box-shadow: 0 18px 48px #0f0b18;
+        }
+        .scores, .controls { display: flex; flex-wrap: wrap; gap: 12px 24px; }
+        .scores { color: #e5c1f1; }
+        #status { min-height: 3em; margin: 14px 0 6px; }
+        .piano {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: clamp(3px, 1vw, 8px);
+            margin-bottom: 18px;
+        }
+        button { font: inherit; cursor: pointer; }
+        .key {
+            display: grid;
+            align-content: end;
+            justify-items: center;
+            height: clamp(105px, 26vw, 190px);
+            padding: 8px 0 12px;
+            color: #281e32;
+            background: #fff4df;
+            border: 0;
+            border-bottom: 7px solid #cdbfa9;
+            border-radius: 5px 5px 12px 12px;
+        }
+        .key small { color: #57455e; }
+        .key.lit {
+            background: #ffc18a;
+            border-color: #cd8052;
+            transform: translateY(3px);
+            box-shadow: 0 0 18px #ffc18a99;
+        }
+        .controls button {
+            border: 1px solid #bc9bcd;
+            border-radius: 99px;
+            padding: 8px 16px;
+            background: transparent;
+            color: inherit;
+        }
+        #start { background: #ffce9e; border-color: #ffce9e; color: #281e32; }
+        button:disabled { cursor: default; opacity: .55; }
+        :focus-visible { outline: 3px solid #dc9fff; outline-offset: 3px; }
+        @media (prefers-reduced-motion: reduce) { .key.lit { transform: none; } }
+    </style>
+</head>
+<body>
+    <main>
+        <a href="from%20scratch.html">Back to My Piano Journey</a>
+        <h1>Piano Echo</h1>
+        <p>Watch the keys light up, then play the melody back in order. Every round adds a note.</p>
+        <section class="board" aria-label="Piano memory game">
+            <div class="scores">
+                <span>Round <strong id="round">0</strong></span>
+                <span>Best run <strong id="best">0</strong></span>
+            </div>
+            <p id="status" role="status">Try the keys, then start when you’re ready.</p>
+            <div class="piano" aria-label="Piano keys">
+                <button class="key" type="button" data-note="C" aria-keyshortcuts="A"><strong>C</strong><small>A</small></button>
+                <button class="key" type="button" data-note="D" aria-keyshortcuts="S"><strong>D</strong><small>S</small></button>
+                <button class="key" type="button" data-note="E" aria-keyshortcuts="D"><strong>E</strong><small>D</small></button>
+                <button class="key" type="button" data-note="G" aria-keyshortcuts="F"><strong>G</strong><small>F</small></button>
+                <button class="key" type="button" data-note="A" aria-keyshortcuts="G"><strong>A</strong><small>G</small></button>
+            </div>
+            <div class="controls">
+                <button id="start" type="button">Start game</button>
+                <button id="replay" type="button" disabled>Replay melody</button>
+                <button id="mute" type="button" aria-pressed="false">Mute</button>
+            </div>
+        </section>
+    </main>
+    <script>
+        const keys = [...document.querySelectorAll('.key')];
+        const frequencies = [261.63, 293.66, 329.63, 392, 440];
+        const shortcuts = ['a', 's', 'd', 'f', 'g'];
+        const status = document.querySelector('#status');
+        const round = document.querySelector('#round');
+        const best = document.querySelector('#best');
+        const start = document.querySelector('#start');
+        const replay = document.querySelector('#replay');
+        const mute = document.querySelector('#mute');
+        const lightTimers = [];
+        const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+
+        let audio;
+        let muted = false;
+        let phase = 'practice';
+        let melody = [];
+        let position = 0;
+        let bestRun = 0;
+        let replayUsed = false;
+
+        function unlockSound() {
+            if (muted || !window.AudioContext) return;
+            audio ??= new AudioContext();
+            if (audio.state === 'suspended') audio.resume().catch(() => {});
+        }
+
+        function playNote(index, duration) {
+            const key = keys[index];
+            clearTimeout(lightTimers[index]);
+            key.classList.add('lit');
+            lightTimers[index] = setTimeout(() => key.classList.remove('lit'), duration);
+            if (muted || audio?.state !== 'running') return;
+
+            const tone = audio.createOscillator();
+            const volume = audio.createGain();
+            const now = audio.currentTime;
+            const end = now + duration / 1000;
+            tone.type = 'triangle';
+            tone.frequency.value = frequencies[index];
+            volume.gain.setValueAtTime(0.001, now);
+            volume.gain.exponentialRampToValueAtTime(0.17, now + 0.015);
+            volume.gain.exponentialRampToValueAtTime(0.001, end);
+            tone.connect(volume);
+            volume.connect(audio.destination);
+            tone.start(now);
+            tone.stop(end);
+        }
+
+        async function playMelody() {
+            phase = 'playback';
+            replay.disabled = true;
+            position = 0;
+            status.textContent = 'Watch the melody…';
+            await pause(550);
+            const beat = Math.max(290, 570 - (melody.length - 1) * 22);
+            for (const note of melody) {
+                playNote(note, beat - 120);
+                await pause(beat);
+            }
+            phase = 'input';
+            replay.disabled = replayUsed;
+            status.textContent = 'Your turn. Play the melody from the beginning.';
+        }
+
+        function nextRound() {
+            melody.push(Math.floor(Math.random() * keys.length));
+            round.textContent = melody.length;
+            replayUsed = false;
+            playMelody();
+        }
+
+        function pressKey(index) {
+            if (phase === 'playback') return;
+            unlockSound();
+            playNote(index, 230);
+            if (phase !== 'input') return;
+
+            if (index !== melody[position]) {
+                phase = 'practice';
+                start.disabled = false;
+                start.textContent = 'Play again';
+                replay.disabled = true;
+                status.textContent = `The next note was ${keys[melody[position]].dataset.note}. You cleared ${melody.length - 1} rounds.`;
+                start.focus();
+                return;
+            }
+
+            position += 1;
+            if (position === melody.length) {
+                bestRun = Math.max(bestRun, melody.length);
+                best.textContent = bestRun;
+                nextRound();
+                return;
+            }
+            status.textContent = `${position} of ${melody.length} notes matched.`;
+        }
+
+        keys.forEach((key, index) => key.addEventListener('click', () => pressKey(index)));
+        document.addEventListener('keydown', event => {
+            if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+            const index = shortcuts.indexOf(event.key.toLowerCase());
+            if (index !== -1) pressKey(index);
+        });
+
+        start.addEventListener('click', () => {
+            unlockSound();
+            melody = [];
+            start.disabled = true;
+            keys[0].focus();
+            nextRound();
+        });
+        replay.addEventListener('click', () => {
+            unlockSound();
+            replayUsed = true;
+            keys[0].focus();
+            playMelody();
+        });
+        mute.addEventListener('click', () => {
+            muted = !muted;
+            mute.setAttribute('aria-pressed', muted);
+            if (!muted) unlockSound();
+        });
+    </script>
+</body>
+</html>

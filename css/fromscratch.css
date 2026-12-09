@@ -1,0 +1,34 @@
+
+.intro{
+    padding:10px;
+    text-align: center;
+}
+
+.body{
+    background-color: whitesmoke;
+    background-image: linear-gradient(rgba(245, 245, 245, 0.86), rgba(245, 245, 245, 0.86)),
+        url("../assets/img/pic of piano.jpg");
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: cover;
+    font-family: 'Times New Roman', Times, serif;
+}
+
+
+img{
+    max-width: 400px;
+    width: 100%;
+    height: auto;
+}
+
+
+
+.piano-video {
+    display: block;
+    width: 100%;
+    max-width: 560px;
+    aspect-ratio: 16 / 9;
+    border: 0;
+}
+h1 {color: royalblue}
+
